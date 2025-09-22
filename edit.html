@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>GS NetDiagram</title>
+<link href="data:image/x-icon;base64," rel="icon" type="image/x-icon"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dom-to-image/2.6.0/dom-to-image.min.js"></script>
+<script src="https://unpkg.com/dom-to-svg@0.12.2/dist/dom-to-svg.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              primary: "#13a4ec",
+              "background-light": "#f6f7f8",
+              "background-dark": "#101c22",
+            },
+            fontFamily: {
+              display: ["Space Grotesk"],
+            },
+            borderRadius: { DEFAULT: "0.25rem", lg: "0.5rem", xl: "0.75rem", full: "9999px" },
+          },
+        },
+      };
+</script>
+<style>
+    .cyber-grid {
+        background-image: linear-gradient(to right, rgba(25, 43, 51, 0.5) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(25, 43, 51, 0.5) 1px, transparent 1px);
+        background-size: 2rem 2rem;
+      }
+      .dark .cyber-grid {
+        background-image: linear-gradient(to right, rgba(146, 183, 201, 0.1) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(146, 183, 201, 0.1) 1px, transparent 1px);
+      }
+      .colored-svg {
+        filter: invert(53%) sepia(87%) saturate(1636%) hue-rotate(167deg) brightness(97%) contrast(93%);
+      }
+      body {
+        --port-label-color: #1c1917;
+      }
+      .dark body {
+        --port-label-color: #e7e5e4;
+      }
+      .port-label {
+        fill: var(--port-label-color);
+        font-family: "Space Grotesk", sans-serif;
+        font-size: 12px;
+        text-anchor: middle;
+        dominant-baseline: middle;
+        pointer-events: none;
+      }
+      #selection-box {
+        position: fixed;
+        border: 2px dashed #13a4ec;
+        background-color: rgba(19, 164, 236, 0.1);
+        z-index: 100;
+        pointer-events: none;
+      }
+      .tool-btn.active {
+        background-color: #13a4ec;
+        color: white;
+      }
+      .dark .tool-btn.active {
+        color: #101c22;
+      }
+      #color-picker {
+        -webkit-appearance: none;
+        -moz-appearance: none;
+        appearance: none;
+        width: 2.25rem;
+        height: 2.25rem;
+        border: none;
+        background-color: transparent;
+        cursor: pointer;
+      }
+      #color-picker::-webkit-color-swatch {
+        border-radius: 9999px;
+        border: 2px solid #9ca3af;
+      }
+      #color-picker::-moz-color-swatch {
+        border-radius: 9999px;
+        border: 2px solid #9ca3af;
+      }
+      .text-drawing {
+        cursor: grab;
+        font-family: "Space Grotesk", sans-serif;
+        font-size: 16px;
+      }
+      #diagram-board {
+        background-size: contain;
+        background-position: center center;
+        background-repeat: no-repeat;
+      }
+      </style>
+</head>
+<body class="font-display bg-background-light dark:bg-background-dark text-stone-900 dark:text-stone-200">
+<div class="flex h-screen w-full flex-col">
+<header class="flex h-16 shrink-0 items-center justify-between border-b border-stone-200 dark:border-stone-800 px-6">
+<div class="flex items-center gap-4">
+<svg class="h-6 w-6 text-primary" fill="none" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+<path d="M6 6H42L36 24L42 42H6L12 24L6 6Z" fill="currentColor"></path>
+</svg>
+<h1 class="text-xl font-bold text-stone-900 dark:text-white">Grandstream Network Designer</h1>
+</div>
+<div class="flex items-center gap-2">
+<button id="undo-btn" class="flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800">
+<span class="material-symbols-outlined text-2xl">undo</span>
+</button>
+<button id="redo-btn" class="flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800">
+<span class="material-symbols-outlined text-2xl">redo</span>
+</button>
+<button id="export-btn" class="rounded-lg bg-primary/10 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/20">Export</button>
+<div class="ml-4 h-10 w-10 rounded-full bg-cover bg-center" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuD8fDcTqIR0fd-eQYB6oAfnVpziIaUyxYnW4XCVSuL2f2Lt4rXc1rrC2sZvzRdH9MT9PcRzE0UjsxOiZX9_bhecDBFQS0B-UAfMFdt_sjBxFp3QMNXxFNMhFami2Cm9sRP2AWChKa2D1WWGbwG5XaGf94pt96QYzbS9wiYief907hulAub6cCZJAim0PiUJe-ZxexgfwpfXlzN_3FsJVreAFSDcyZNsWMsqrYMDZxLZ2iKxsC5j6x-bj5acKZf6WuNzsfm4N9e5xj0");'></div>
+</div>
+</header>
+<div class="flex flex-1 overflow-hidden">
+<main class="flex-1 overflow-auto relative">
+<div id="tools-toolbar" class="absolute top-4 left-4 z-20 flex flex-col gap-2 rounded-lg bg-background-light dark:bg-background-dark border border-stone-200 dark:border-stone-800 p-2 shadow-lg">
+  <button data-tool="select" class="tool-btn flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900 active" title="Select Tool">
+    <span class="material-symbols-outlined text-2xl">pan_tool</span>
+  </button>
+  <button data-tool="pen" class="tool-btn flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900" title="Pen Tool">
+    <span class="material-symbols-outlined text-2xl">draw</span>
+  </button>
+  <button data-tool="line" class="tool-btn flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900" title="Line Tool">
+    <span class="material-symbols-outlined text-2xl">horizontal_rule</span>
+  </button>
+  <button data-tool="rectangle" class="tool-btn flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900" title="Rectangle Tool">
+    <span class="material-symbols-outlined text-2xl">crop_square</span>
+  </button>
+  <button data-tool="ellipse" class="tool-btn flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900" title="Ellipse Tool">
+    <span class="material-symbols-outlined text-2xl">radio_button_unchecked</span>
+  </button>
+  <button data-tool="text" class="tool-btn flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900" title="Text Tool">
+    <span class="material-symbols-outlined text-2xl">title</span>
+  </button>
+  <div class="border-t border-stone-200 dark:border-stone-800 my-1"></div>
+  <button id="background-upload-btn" class="tool-btn flex items-center justify-center rounded-lg h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900" title="Upload Background">
+    <span class="material-symbols-outlined text-2xl">add_photo_alternate</span>
+  </button>
+  <input type="file" id="background-uploader" accept="image/*" class="hidden"/>
+  <input type="color" id="color-picker" value="#13a4ec" title="Select Color">
+</div>
+
+<div class="relative p-8">
+<div id="diagram-board-container" class="transform origin-top-left">
+<div id="diagram-board" class="relative rounded-lg border border-stone-300 dark:border-stone-700 bg-background-light dark:bg-background-dark" style="width: 4000px; height: 3000px;">
+<div class="absolute inset-0 cyber-grid"></div>
+<svg id="diagram-svg" class="absolute inset-0 h-full w-full" fill="none" stroke-width="2">
+<path id="temp-line" stroke="rgba(255, 255, 255, 0.5)" stroke-dasharray="5 5" style="display: none;"></path>
+</svg>
+</div>
+</div>
+</div>
+<div id="selection-box" style="display: none;"></div>
+<div class="absolute bottom-4 right-4 flex items-center gap-2">
+<div class="flex items-center rounded-lg bg-background-light dark:bg-background-dark border border-stone-200 dark:border-stone-800">
+<button id="zoom-out-btn" class="flex items-center justify-center rounded-l h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900">
+<span class="material-symbols-outlined text-xl">remove</span>
+</button>
+<div id="zoom-level" class="px-3 text-sm font-medium text-stone-700 dark:text-stone-300">100%</div>
+<button id="zoom-in-btn" class="flex items-center justify-center rounded-r h-10 w-10 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-900">
+<span class="material-symbols-outlined text-xl">add</span>
+</button>
+</div>
+</div>
+</main>
+<aside class="w-[320px] shrink-0 border-l border-stone-200 dark:border-stone-800 bg-background-light dark:bg-background-dark p-4 flex flex-col">
+<div>
+  <h2 class="text-lg font-bold px-2 pb-4 text-stone-900 dark:text-white">Device Palette</h2>
+  <div class="grid grid-cols-2 gap-3" id="default-devices">
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/router/default/48px.svg" class="h-8 w-8 colored-svg" alt="router"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">Router</div>
+      </div>
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/wifi/default/48px.svg" class="h-8 w-8 colored-svg" alt="wifi"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">Access Point</div>
+      </div>
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/phone_in_talk/default/48px.svg" class="h-8 w-8 colored-svg" alt="phone"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">IP Phone</div>
+      </div>
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/laptop_chromebook/default/48px.svg" class="h-8 w-8 colored-svg" alt="laptop"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">Laptop</div>
+      </div>
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/desktop_windows/default/48px.svg" class="h-8 w-8 colored-svg" alt="desktop"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">Desktop</div>
+      </div>
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/print/default/48px.svg" class="h-8 w-8 colored-svg" alt="printer"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">Printer</div>
+      </div>
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/videocam/default/48px.svg" class="h-8 w-8 colored-svg" alt="camera"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">IP Camera</div>
+      </div>
+      <div class="group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50">
+          <img src="https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsoutlined/hub/default/48px.svg" class="h-8 w-8 colored-svg" alt="switch"/>
+          <div class="text-sm font-semibold text-stone-800 dark:text-stone-300">Switch</div>
+      </div>
+  </div>
+</div>
+<div class="border-t border-stone-200 dark:border-stone-700 mt-4 pt-4">
+  <h2 class="text-lg font-bold px-2 pb-4 text-stone-900 dark:text-white">Custom Devices</h2>
+  <div class="grid grid-cols-2 gap-3" id="custom-devices">
+  </div>
+  <button id="add-icon-btn" class="w-full mt-4 flex items-center justify-center gap-2 rounded-lg border border-dashed border-stone-400 dark:border-stone-600 p-4 text-center text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800">
+    <span class="material-symbols-outlined text-2xl">add</span>
+    <span class="text-sm font-semibold">Add Custom Icon</span>
+  </button>
+  <input type="file" id="icon-uploader" accept="image/*" class="hidden"/>
+</div>
+</aside>
+</div>
+</div>
+
+<div id="device-context-menu" class="absolute hidden bg-background-light dark:bg-background-dark border border-gray-200/10 dark:border-white/10 rounded-lg shadow-lg py-1 z-50">
+    <button id="edit-btn" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-2">
+        <span class="material-symbols-outlined text-base">edit</span> Edit
+    </button>
+    <div id="connect-menu" class="relative">
+      <button id="connect-btn-context" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-2">
+        <span class="material-symbols-outlined text-base">cable</span> Connect
+      </button>
+      <div id="connection-options" class="absolute hidden bg-background-light dark:bg-background-dark border border-gray-200/10 dark:border-white/10 rounded-lg shadow-lg py-1 left-full top-0 ml-2">
+        <button class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-2" data-connection-type="wire">
+          <span class="material-symbols-outlined text-base">cable</span> Wire
+        </button>
+        <button class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-2" data-connection-type="wireless">
+          <span class="material-symbols-outlined text-base">wifi</span> Wireless
+        </button>
+      </div>
+    </div>
+    <button id="delete-btn" class="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-100 dark:hover:bg-red-900 flex items-center gap-2">
+        <span class="material-symbols-outlined text-base">delete</span> Delete
+    </button>
+</div>
+
+<div id="element-context-menu" class="absolute hidden bg-background-light dark:bg-background-dark border border-gray-200/10 dark:border-white/10 rounded-lg shadow-lg py-1 z-50">
+    <button id="delete-element-btn" class="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-100 dark:hover:bg-red-900 flex items-center gap-2">
+        <span class="material-symbols-outlined text-base">delete</span> Delete
+    </button>
+</div>
+
+<div id="text-context-menu" class="absolute hidden bg-background-light dark:bg-background-dark border border-gray-200/10 dark:border-white/10 rounded-lg shadow-lg py-1 z-50">
+    <button id="edit-text-btn" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-2">
+        <span class="material-symbols-outlined text-base">edit</span> Edit
+    </button>
+    <button id="delete-text-btn" class="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-100 dark:hover:bg-red-900 flex items-center gap-2">
+        <span class="material-symbols-outlined text-base">delete</span> Delete
+    </button>
+</div>
+
+<div id="edit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
+  <div class="bg-background-light dark:bg-background-dark/50 border border-gray-200/10 dark:border-white/10 shadow-2xl rounded-xl w-full max-w-lg mx-4">
+    <div class="p-6 sm:p-8 relative">
+      <button id="close-edit-modal-btn" class="absolute top-4 right-4 flex items-center justify-center rounded-full h-8 w-8 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800">
+        <span class="material-symbols-outlined text-2xl">close</span>
+      </button>
+      <h1 class="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white mb-6">Edit Device Properties</h1>
+      <form id="edit-form" class="space-y-6" onsubmit="event.preventDefault(); saveChanges()">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="device-name">Device Name</label>
+          <input class="form-input w-full rounded-lg border-gray-300/20 dark:border-gray-700/50 bg-white/5 dark:bg-black/20 focus:ring-primary focus:border-primary placeholder-gray-500 dark:placeholder-gray-400 p-4 transition duration-150" id="device-name-input" name="device-name" type="text" value=""/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="ip-address">IP Address</label>
+          <input class="form-input w-full rounded-lg border-gray-300/20 dark:border-gray-700/50 bg-white/5 dark:bg-black/20 focus:ring-primary focus:border-primary placeholder-gray-500 dark:placeholder-gray-400 p-4 transition duration-150" id="ip-address-input" name="ip-address" type="text" value=""/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="notes">Notes/Description</label>
+          <textarea class="form-textarea w-full rounded-lg border-gray-300/20 dark:border-gray-700/50 bg-white/5 dark:bg-black/20 focus:ring-primary focus:border-primary placeholder-gray-500 dark:placeholder-gray-400 p-4 transition duration-150" id="notes-input" name="notes" rows="4"></textarea>
+        </div>
+        <div class="flex justify-end pt-4">
+          <button class="bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-lg transition duration-300 ease-in-out transform hover:scale-105" type="submit">
+            Save Changes
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div id="export-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
+  <div class="bg-background-light dark:bg-background-dark/50 border border-gray-200/10 dark:border-white/10 shadow-2xl rounded-xl w-full max-w-lg mx-4">
+    <div class="p-6 sm:p-8">
+      <div class="flex justify-between items-center mb-6">
+        <h1 class="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">Export Diagram</h1>
+        <button id="close-export-modal-btn" class="flex items-center justify-center rounded-full h-8 w-8 text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800">
+          <span class="material-symbols-outlined text-2xl">close</span>
+        </button>
+      </div>
+      <div class="space-y-6">
+        <div>
+          <button id="select-area-btn" class="w-full bg-primary/10 hover:bg-primary/20 text-primary font-bold py-3 px-6 rounded-lg transition duration-300">
+            Select Area to Export
+          </button>
+          <p id="selection-feedback" class="text-xs text-center mt-2 text-stone-500 dark:text-stone-400">Or export will fit to content.</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Format</label>
+          <select id="export-format" class="form-select w-full rounded-lg border-gray-300/20 dark:border-gray-700/50 bg-white/5 dark:bg-black/20 focus:ring-primary focus:border-primary p-3 transition duration-150">
+            <option value="png">PNG</option>
+            <option value="jpeg">JPG</option>
+            <option value="svg">SVG</option>
+            <option value="pdf">PDF</option>
+          </select>
+        </div>
+        <div id="quality-options">
+          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Quality</label>
+          <select id="export-quality" class="form-select w-full rounded-lg border-gray-300/20 dark:border-gray-700/50 bg-white/5 dark:bg-black/20 focus:ring-primary focus:border-primary p-3 transition duration-150">
+            <option value="original">Original Size</option>
+            <option value="hd">HD (1280px width)</option>
+            <option value="fhd">Full HD (1920px width)</option>
+          </select>
+        </div>
+        <div class="flex justify-end pt-4">
+          <button id="download-btn" class="bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-lg transition duration-300 ease-in-out transform hover:scale-105">
+            Download
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body></html>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+    // --- STATE VARIABLES ---
+    let draggedElementHtml = null, editingDeviceId = null, activeItem = null;
+    let initialX, initialY, initialElX, initialElY;
+    let connectionMode = false, startDevice = null, contextMenuTargetDevice = null, connectionType = 'wire';
+    let zoomLevel = 1.0;
+    const history = [];
+    let historyIndex = -1;
+    let activeTool = 'select';
+    let isDrawing = false;
+    let currentDrawingElement = null;
+    let startDrawingCoords = { x: 0, y: 0 };
+    let drawingColor = '#13a4ec';
+    let contextMenuTargetElement = null;
+    let selectionModeActive = false, selectionRect = null, selectionBoxStart = { x: 0, y: 0 };
+    
+    // --- DOM ELEMENT REFERENCES ---
+    const diagramBoard = document.getElementById('diagram-board');
+    const diagramContainer = document.getElementById('diagram-board-container');
+    const diagramSvg = document.getElementById('diagram-svg');
+    const mainArea = document.querySelector('main');
+    const editModal = document.getElementById('edit-modal');
+    const exportModal = document.getElementById('export-modal');
+    const closeEditModalBtn = document.getElementById('close-edit-modal-btn');
+    const deviceContextMenu = document.getElementById('device-context-menu');
+    const elementContextMenu = document.getElementById('element-context-menu');
+    const textContextMenu = document.getElementById('text-context-menu');
+    const deleteElementBtn = document.getElementById('delete-element-btn');
+    const editTextBtn = document.getElementById('edit-text-btn');
+    const deleteTextBtn = document.getElementById('delete-text-btn');
+    const toolsToolbar = document.getElementById('tools-toolbar');
+    const colorPicker = document.getElementById('color-picker');
+    const deviceNameInput = document.getElementById('device-name-input');
+    const ipAddressInput = document.getElementById('ip-address-input');
+    const notesInput = document.getElementById('notes-input');
+    const undoBtn = document.getElementById('undo-btn');
+    const redoBtn = document.getElementById('redo-btn');
+    const zoomInBtn = document.getElementById('zoom-in-btn');
+    const zoomOutBtn = document.getElementById('zoom-out-btn');
+    const zoomLevelText = document.getElementById('zoom-level');
+    const editBtn = document.getElementById('edit-btn');
+    const connectBtnContext = document.getElementById('connect-btn-context');
+    const deleteBtn = document.getElementById('delete-btn');
+    const connectionOptions = document.getElementById('connection-options');
+    const closeExportModalBtn = document.getElementById('export-modal').querySelector('#close-export-modal-btn');
+    const exportBtn = document.getElementById('export-btn');
+    const selectAreaBtn = document.getElementById('select-area-btn');
+    const downloadBtn = document.getElementById('download-btn');
+    const selectionBox = document.getElementById('selection-box');
+    const selectionFeedback = document.getElementById('selection-feedback');
+    const exportFormatSelect = document.getElementById('export-format');
+    const qualityOptions = document.getElementById('quality-options');
+    const backgroundUploadBtn = document.getElementById('background-upload-btn');
+    const backgroundUploader = document.getElementById('background-uploader');
+    const addIconBtn = document.getElementById('add-icon-btn');
+    const iconUploader = document.getElementById('icon-uploader');
+    const customDevicesContainer = document.getElementById('custom-devices');
+    const defaultDevicesContainer = document.getElementById('default-devices');
+
+    // --- IndexedDB for Custom Icons ---
+    const iconDb = {
+        db: null,
+        init: function() {
+            return new Promise((resolve, reject) => {
+                if (this.db) return resolve();
+                const request = indexedDB.open('iconDb', 1);
+                request.onupgradeneeded = e => e.target.result.createObjectStore('icons', { keyPath: 'id', autoIncrement: true });
+                request.onsuccess = e => { this.db = e.target.result; resolve(); };
+                request.onerror = e => reject(e.target.error);
+            });
+        },
+        addIcon: function(name, imageData) {
+            return new Promise((resolve, reject) => {
+                const transaction = this.db.transaction(['icons'], 'readwrite');
+                const store = transaction.objectStore('icons');
+                store.add({ name, imageData }).onsuccess = resolve;
+                store.transaction.onerror = reject;
+            });
+        },
+        getIcons: function() {
+            return new Promise((resolve, reject) => {
+                const request = this.db.transaction(['icons'], 'readonly').objectStore('icons').getAll();
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = reject;
+            });
+        }
+    };
+
+    // --- Initialization ---
+    async function initializeApp() {
+        await iconDb.init();
+        await loadCustomIcons();
+        saveState(); // Initial save
+    }
+    initializeApp();
+
+    // --- State Management ---
+    const saveState = () => {
+        const currentState = {
+            devices: [], connections: [], drawings: [], texts: [],
+            background: diagramBoard.style.backgroundImage 
+        };
+        diagramBoard.querySelectorAll('.new-device').forEach(d => currentState.devices.push({ id: d.id, html: d.innerHTML, name: d.getAttribute('data-name'), ip: d.getAttribute('data-ip'), notes: d.getAttribute('data-notes'), x: d.style.left, y: d.style.top, transform: d.style.transform }));
+        diagramSvg.querySelectorAll('path[data-start-device]').forEach(p => currentState.connections.push({ start: p.getAttribute('data-start-device'), end: p.getAttribute('data-end-device'), d: p.getAttribute('d'), type: p.getAttribute('data-connection-type'), startPort: p.getAttribute('data-start-port'), endPort: p.getAttribute('data-end-port') }));
+        diagramSvg.querySelectorAll('.drawing').forEach(el => currentState.drawings.push({ tag: el.tagName, attrs: Array.from(el.attributes).reduce((o, a) => ({...o, [a.name]: a.value}), {}) }));
+        diagramSvg.querySelectorAll('.text-drawing').forEach(el => currentState.texts.push({ x: el.getAttribute('x'), y: el.getAttribute('y'), fill: el.getAttribute('fill'), content: el.textContent }));
+        
+        history.splice(historyIndex + 1);
+        history.push(JSON.parse(JSON.stringify(currentState))); // Deep copy
+        historyIndex = history.length - 1;
+    };
+    const renderState = (state) => {
+        diagramBoard.querySelectorAll('.new-device').forEach(el => el.remove());
+        diagramSvg.querySelectorAll('path[data-start-device], .drawing, .text-drawing, .port-label').forEach(el => el.remove());
+        diagramBoard.style.backgroundImage = state.background || '';
+
+        state.devices?.forEach(d => {
+            const newDevice = document.createElement('div');
+            Object.assign(newDevice, { id: d.id, className: 'absolute flex flex-col items-center gap-2 cursor-grab p-2 rounded-lg new-device', innerHTML: d.html });
+            Object.assign(newDevice.style, { top: d.y, left: d.x, transform: d.transform });
+            Object.entries({ 'data-name': d.name, 'data-ip': d.ip, 'data-notes': d.notes }).forEach(([k, v]) => newDevice.setAttribute(k, v));
+            diagramBoard.appendChild(newDevice);
+            const ipEl = newDevice.querySelector('.ip-display');
+            if (ipEl) { ipEl.textContent = d.ip; ipEl.style.display = d.ip ? 'block' : 'none'; }
+        });
+        const tempLine = document.getElementById('temp-line');
+        state.connections?.forEach(c => {
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            Object.entries({ d: c.d, stroke: '#13a4ec', 'stroke-width': '2', fill: 'none', 'data-start-device': c.start, 'data-end-device': c.end, 'data-connection-type': c.type, 'data-start-port': c.startPort, 'data-end-port': c.endPort }).forEach(([k, v]) => path.setAttribute(k, v));
+            if (c.type === 'wireless') path.setAttribute('stroke-dasharray', '10,10');
+            diagramSvg.insertBefore(path, tempLine);
+        });
+        state.drawings?.forEach(d => { const el = document.createElementNS('http://www.w3.org/2000/svg', d.tag); Object.entries(d.attrs).forEach(([k, v]) => el.setAttribute(k, v)); diagramSvg.appendChild(el); });
+        state.texts?.forEach(t => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'text'); Object.entries({ x: t.x, y: t.y, fill: t.fill, class: 'text-drawing' }).forEach(([k, v]) => el.setAttribute(k, v)); el.textContent = t.content; diagramSvg.appendChild(el); });
+        
+        updatePortLabels();
+    };
+
+    // --- Helper Functions ---
+    const getCanvasCoords = e => { const c = diagramContainer.getBoundingClientRect(); return { x: (e.clientX - c.left) / zoomLevel, y: (e.clientY - c.top) / zoomLevel }; };
+    const hideAllContextMenus = () => { deviceContextMenu.style.display = 'none'; elementContextMenu.style.display = 'none'; textContextMenu.style.display = 'none'; };
+
+    // --- Event Handlers ---
+    // Toolbar
+    toolsToolbar.addEventListener('click', e => {
+        const toolBtn = e.target.closest('.tool-btn');
+        if (toolBtn && toolBtn.dataset.tool) {
+            activeTool = toolBtn.dataset.tool;
+            toolsToolbar.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('active'));
+            toolBtn.classList.add('active');
+            diagramBoard.style.cursor = activeTool === 'select' ? 'default' : 'crosshair';
+        }
+    });
+    colorPicker.addEventListener('input', e => { drawingColor = e.target.value; });
+
+    // Mouse & Drawing
+    diagramBoard.addEventListener('mousedown', e => {
+        hideAllContextMenus();
+        const coords = getCanvasCoords(e);
+        startDrawingCoords = coords;
+
+        if (activeTool === 'select') { dragStart(e); } 
+        else {
+            isDrawing = true;
+            if (activeTool === 'pen') {
+                currentDrawingElement = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                Object.entries({ d: `M ${coords.x} ${coords.y}`, stroke: drawingColor, 'stroke-width': '2', fill: 'none', class: 'drawing' }).forEach(([k, v]) => currentDrawingElement.setAttribute(k, v));
+                diagramSvg.appendChild(currentDrawingElement);
+            } else if (activeTool === 'line') {
+                currentDrawingElement = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                Object.entries({ x1: coords.x, y1: coords.y, x2: coords.x, y2: coords.y, stroke: drawingColor, 'stroke-width': 2, class: 'drawing' }).forEach(([k, v]) => currentDrawingElement.setAttribute(k, v));
+                diagramSvg.appendChild(currentDrawingElement);
+            } else if (activeTool === 'rectangle' || activeTool === 'ellipse') {
+                const shape = activeTool === 'rectangle' ? 'rect' : 'ellipse';
+                currentDrawingElement = document.createElementNS('http://www.w3.org/2000/svg', shape);
+                Object.entries({ stroke: drawingColor, 'stroke-width': 2, fill: 'transparent', class: 'drawing' }).forEach(([k, v]) => currentDrawingElement.setAttribute(k, v));
+                diagramSvg.appendChild(currentDrawingElement);
+            } else if (activeTool === 'text') {
+                isDrawing = false;
+                const textContent = prompt("Enter text:", "");
+                if (textContent) {
+                    const textEl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    Object.entries({ x: coords.x, y: coords.y, fill: drawingColor, class: 'text-drawing' }).forEach(([k, v]) => textEl.setAttribute(k, v));
+                    textEl.textContent = textContent;
+                    diagramSvg.appendChild(textEl);
+                    saveState();
+                }
+            }
+        }
+    });
+
+    diagramBoard.addEventListener('mousemove', e => {
+        if (connectionMode && startDevice) {
+            const coords = getCanvasCoords(e);
+            const cRect = diagramContainer.getBoundingClientRect();
+            const sRect = startDevice.getBoundingClientRect();
+            const sX = (sRect.left + sRect.width / 2 - cRect.left) / zoomLevel;
+            const sY = (sRect.top + sRect.height / 2 - cRect.top) / zoomLevel;
+            const cPX = sX + (coords.x - sX) * 0.5;
+            document.getElementById('temp-line').setAttribute('d', `M ${sX} ${sY} C ${cPX} ${sY}, ${cPX} ${coords.y}, ${coords.x} ${coords.y}`);
+        }
+        if (activeTool === 'select') { drag(e); return; }
+        if (!isDrawing || !currentDrawingElement) return;
+        const coords = getCanvasCoords(e);
+        switch (activeTool) {
+            case 'pen': currentDrawingElement.setAttribute('d', `${currentDrawingElement.getAttribute('d')} L ${coords.x} ${coords.y}`); break;
+            case 'line': currentDrawingElement.setAttribute('x2', coords.x); currentDrawingElement.setAttribute('y2', coords.y); break;
+            case 'rectangle': currentDrawingElement.setAttribute('x', Math.min(coords.x, startDrawingCoords.x)); currentDrawingElement.setAttribute('y', Math.min(coords.y, startDrawingCoords.y)); currentDrawingElement.setAttribute('width', Math.abs(coords.x - startDrawingCoords.x)); currentDrawingElement.setAttribute('height', Math.abs(coords.y - startDrawingCoords.y)); break;
+            case 'ellipse': currentDrawingElement.setAttribute('cx', startDrawingCoords.x + (coords.x - startDrawingCoords.x) / 2); currentDrawingElement.setAttribute('cy', startDrawingCoords.y + (coords.y - startDrawingCoords.y) / 2); currentDrawingElement.setAttribute('rx', Math.abs(coords.x - startDrawingCoords.x) / 2); currentDrawingElement.setAttribute('ry', Math.abs(coords.y - startDrawingCoords.y) / 2); break;
+        }
+    });
+
+    document.addEventListener('mouseup', () => { if (activeTool === 'select') { drop(); } else if (isDrawing) { isDrawing = false; if (currentDrawingElement) saveState(); currentDrawingElement = null; } });
+    
+    // Context Menus
+    diagramBoard.addEventListener('contextmenu', e => {
+        if (activeTool !== 'select') { e.preventDefault(); return; }
+        hideAllContextMenus(); e.preventDefault();
+        const device = e.target.closest('.new-device');
+        const textEl = e.target.closest('.text-drawing');
+        const drawingEl = e.target.closest('.drawing, path[data-start-device]');
+        if (device) { contextMenuTargetDevice = device; Object.assign(deviceContextMenu.style, { display: 'block', top: `${e.clientY}px`, left: `${e.clientX}px` }); } 
+        else if (textEl) { contextMenuTargetElement = textEl; Object.assign(textContextMenu.style, { display: 'block', top: `${e.clientY}px`, left: `${e.clientX}px` }); } 
+        else if (drawingEl) { contextMenuTargetElement = drawingEl; Object.assign(elementContextMenu.style, { display: 'block', top: `${e.clientY}px`, left: `${e.clientX}px` }); }
+    });
+    deleteElementBtn.addEventListener('click', () => { if (contextMenuTargetElement) { contextMenuTargetElement.remove(); hideAllContextMenus(); updatePortLabels(); saveState(); } });
+    deleteTextBtn.addEventListener('click', () => { if (contextMenuTargetElement) { contextMenuTargetElement.remove(); hideAllContextMenus(); saveState(); } });
+    editTextBtn.addEventListener('click', () => { if (contextMenuTargetElement) { const newText = prompt("Enter new text:", contextMenuTargetElement.textContent); if (newText !== null) { contextMenuTargetElement.textContent = newText; saveState(); } hideAllContextMenus(); } });
+    
+    // Drag & Drop
+    const dragStart = (e) => {
+        const device = e.target.closest('.new-device'), textEl = e.target.closest('.text-drawing');
+        if (device && !connectionMode) { activeItem = device; const m = new WebKitCSSMatrix(getComputedStyle(activeItem).transform); initialX = e.clientX - m.m41; initialY = e.clientY - m.m42; } 
+        else if (textEl) { activeItem = textEl; initialX = e.clientX; initialY = e.clientY; initialElX = parseFloat(textEl.getAttribute('x')); initialElY = parseFloat(textEl.getAttribute('y')); }
+    };
+    const drag = (e) => {
+        if (!activeItem) return;
+        e.preventDefault();
+        if (activeItem.matches('.new-device')) { setTranslate(e.clientX - initialX, e.clientY - initialY, activeItem); updateConnections(); } 
+        else if (activeItem.matches('.text-drawing')) { const dx = (e.clientX - initialX) / zoomLevel, dy = (e.clientY - initialY) / zoomLevel; activeItem.setAttribute('x', initialElX + dx); activeItem.setAttribute('y', initialElY + dy); }
+    };
+    const drop = () => { if (activeItem) { saveState(); } activeItem = null; };
+    const setTranslate = (x, y, el) => { el.style.transform = `translate(${x}px, ${y}px)`; };
+    
+    // Palette & Device Creation
+    const initDraggableDevice = (item) => { item.setAttribute('draggable', true); item.addEventListener('dragstart', () => { draggedElementHtml = item.innerHTML; }); };
+    document.querySelectorAll('#default-devices > div').forEach(initDraggableDevice);
+    diagramBoard.addEventListener('dragover', e => e.preventDefault());
+    diagramBoard.addEventListener('drop', e => {
+        e.preventDefault();
+        if (draggedElementHtml) {
+            const newDevice = document.createElement('div');
+            newDevice.id = `device-${Date.now()}`;
+            newDevice.className = 'absolute flex flex-col items-center gap-2 cursor-grab p-2 rounded-lg new-device';
+            const name = draggedElementHtml.match(/<div class="[^"]*">([^<]+)<\/div>/)[1];
+            newDevice.setAttribute('data-name', name);
+            newDevice.setAttribute('data-ip', '');
+            newDevice.setAttribute('data-notes', '');
+            const coords = getCanvasCoords(e);
+            newDevice.style.top = `${coords.y}px`; newDevice.style.left = `${coords.x}px`;
+            newDevice.innerHTML = `${draggedElementHtml.match(/<img[^>]*>/)[0]}<div class="text-sm font-semibold text-stone-800 dark:text-stone-300">${name}</div><div class="text-xs text-primary font-medium mt-1 ip-display" style="display:none;"></div>`;
+            diagramBoard.appendChild(newDevice);
+            draggedElementHtml = null;
+            saveState();
+        }
+    });
+
+    // Custom Icons
+    addIconBtn.addEventListener('click', () => iconUploader.click());
+    iconUploader.addEventListener('change', e => { const file = e.target.files[0]; if (!file) return; const name = prompt("Enter a name for the new icon:", file.name.split('.')[0]); if (!name) return; const reader = new FileReader(); reader.onload = async (event) => { await iconDb.addIcon(name, event.target.result); addCustomIconToPalette({ name, imageData: event.target.result }); }; reader.readAsDataURL(file); e.target.value = ''; });
+    async function loadCustomIcons() { const icons = await iconDb.getIcons(); icons.forEach(addCustomIconToPalette); }
+    function addCustomIconToPalette(icon) {
+        const deviceEl = document.createElement('div');
+        deviceEl.className = 'group flex cursor-grab flex-col items-center gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-center transition-all hover:bg-primary/10 hover:border-primary/50';
+        deviceEl.innerHTML = `<img src="${icon.imageData}" class="h-8 w-8 object-contain" alt="${icon.name}"/><div class="text-sm font-semibold text-stone-800 dark:text-stone-300">${icon.name}</div>`;
+        initDraggableDevice(deviceEl);
+        customDevicesContainer.appendChild(deviceEl);
+    }
+
+    // Background Upload
+    backgroundUploadBtn.addEventListener('click', () => backgroundUploader.click());
+    backgroundUploader.addEventListener('change', e => { const file = e.target.files[0]; if (!file) return; const reader = new FileReader(); reader.onload = event => { diagramBoard.style.backgroundImage = `url('${event.target.result}')`; saveState(); }; reader.readAsDataURL(file); e.target.value = ''; });
+
+    // Connections & Ports
+    function updateConnections() { diagramSvg.querySelectorAll('path[data-start-device]').forEach(path => { const sD=document.getElementById(path.getAttribute('data-start-device')), eD=document.getElementById(path.getAttribute('data-end-device')); if (sD && eD) { const r1=sD.getBoundingClientRect(), r2=eD.getBoundingClientRect(), cR=diagramContainer.getBoundingClientRect(); const sX=(r1.left+r1.width/2-cR.left)/zoomLevel, sY=(r1.top+r1.height/2-cR.top)/zoomLevel, eX=(r2.left+r2.width/2-cR.left)/zoomLevel, eY=(r2.top+r2.height/2-cR.top)/zoomLevel; path.setAttribute('d',`M ${sX} ${sY} C ${sX+(eX-sX)*0.5} ${sY}, ${sX+(eX-sX)*0.5} ${eY}, ${eX} ${eY}`); } }); updatePortLabels(); }
+    function updatePortLabels() { diagramSvg.querySelectorAll('.port-label').forEach(l => l.remove()); diagramSvg.querySelectorAll('path[data-start-device]').forEach(p => { const sP=p.getAttribute('data-start-port'); if (!sP) return; const eP=p.getAttribute('data-end-port'), sD=document.getElementById(p.getAttribute('data-start-device')), eD=document.getElementById(p.getAttribute('data-end-device')); if (!sD || !eD || !sP || !eP) return; const cR=diagramContainer.getBoundingClientRect(), r1=sD.getBoundingClientRect(), r2=eD.getBoundingClientRect(); const sX=(r1.left+r1.width/2-cR.left)/zoomLevel, sY=(r1.top+r1.height/2-cR.top)/zoomLevel, eX=(r2.left+r2.width/2-cR.left)/zoomLevel, eY=(r2.top+r2.height/2-cR.top)/zoomLevel; let dx=eX-sX, dy=eY-sY; const dist=Math.sqrt(dx*dx+dy*dy); if (dist>0){dx/=dist;dy/=dist;} const pad=10, sOff=(r1.width/2/zoomLevel)+pad, eOff=(r2.width/2/zoomLevel)+pad; const sL=document.createElementNS('http://www.w3.org/2000/svg','text'), eL=document.createElementNS('http://www.w3.org/2000/svg','text'); Object.entries({x:sX+dx*sOff,y:sY+dy*sOff,class:'port-label'}).forEach(([k,v])=>sL.setAttribute(k,v)); sL.textContent=sP; Object.entries({x:eX-dx*eOff,y:eY-dy*eOff,class:'port-label'}).forEach(([k,v])=>eL.setAttribute(k,v)); eL.textContent=eP; diagramSvg.appendChild(sL); diagramSvg.appendChild(eL); }); }
+    function createConnection(d1, d2, type) { let sP='', eP=''; if (type==='wire') { sP=prompt(`Port for ${d1.getAttribute('data-name')}:`, "1"); if(sP===null)return; eP=prompt(`Port for ${d2.getAttribute('data-name')}:`, "1"); if(eP===null)return; } const p=document.createElementNS('http://www.w3.org/2000/svg','path'); Object.entries({'stroke':'#13a4ec','stroke-width':'2','fill':'none','data-start-device':d1.id,'data-end-device':d2.id,'data-connection-type':type,'data-start-port':sP,'data-end-port':eP}).forEach(([k,v])=>p.setAttribute(k,v)); if(type==='wireless')p.setAttribute('stroke-dasharray','10,10'); diagramSvg.insertBefore(p,document.getElementById('temp-line')); updateConnections(); }
+    function deleteDevice(id) { document.getElementById(id)?.remove(); diagramSvg.querySelectorAll('path').forEach(p => { if (p.getAttribute('data-start-device') === id || p.getAttribute('data-end-device') === id) p.remove(); }); updatePortLabels(); }
+    
+    // Other UI Listeners
+    diagramBoard.addEventListener('click', e => { const d=e.target.closest('.new-device'); if (connectionMode&&d&&startDevice&&startDevice.id!==d.id){ createConnection(startDevice,d,connectionType); startDevice.style.outline='none'; startDevice=null; connectionMode=false; document.getElementById('temp-line').style.display='none'; saveState(); } });
+    document.addEventListener('click', e => { if (!e.target.closest('#device-context-menu, #element-context-menu, #text-context-menu, .new-device')) { hideAllContextMenus(); } });
+    editBtn.addEventListener('click', () => { if (contextMenuTargetDevice) { editingDeviceId = contextMenuTargetDevice.id; deviceNameInput.value = contextMenuTargetDevice.getAttribute('data-name'); ipAddressInput.value = contextMenuTargetDevice.getAttribute('data-ip'); notesInput.value = contextMenuTargetDevice.getAttribute('data-notes'); editModal.classList.remove('hidden'); editModal.classList.add('flex'); hideAllContextMenus(); } });
+    connectBtnContext.addEventListener('click', e => { e.stopPropagation(); connectionOptions.classList.toggle('hidden'); });
+    connectionOptions.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => { if (contextMenuTargetDevice) { connectionType=btn.getAttribute('data-connection-type'); connectionMode=true; startDevice=contextMenuTargetDevice; startDevice.style.outline='2px solid #13a4ec'; hideAllContextMenus(); document.getElementById('temp-line').style.display = 'block'; } }));
+    deleteBtn.addEventListener('click', () => { if (contextMenuTargetDevice) { deleteDevice(contextMenuTargetDevice.id); hideAllContextMenus(); saveState(); } });
+    window.saveChanges = () => { const d=document.getElementById(editingDeviceId); if (d) { d.setAttribute('data-name',deviceNameInput.value); d.setAttribute('data-ip',ipAddressInput.value); d.setAttribute('data-notes',notesInput.value); d.querySelector('.text-sm.font-semibold').textContent=deviceNameInput.value; const ip=d.querySelector('.ip-display'); ip.textContent=ipAddressInput.value; ip.style.display=ipAddressInput.value?'block':'none'; saveState(); } editModal.classList.add('hidden'); };
+    closeEditModalBtn.addEventListener('click', () => editModal.classList.add('hidden'));
+    window.addEventListener('keydown', e => { if (e.key==='Escape') { editModal.classList.add('hidden'); exportModal.classList.add('hidden'); if(isDrawing){ isDrawing=false; currentDrawingElement?.remove(); currentDrawingElement=null; } } });
+    undoBtn.addEventListener('click', () => { if (historyIndex > 0) renderState(history[--historyIndex]); });
+    redoBtn.addEventListener('click', () => { if (historyIndex < history.length - 1) renderState(history[++historyIndex]); });
+    zoomInBtn.addEventListener('click', () => { zoomLevel=Math.min(3,zoomLevel+0.1); diagramContainer.style.transform=`scale(${zoomLevel})`; zoomLevelText.textContent=`${Math.round(zoomLevel*100)}%`; updateConnections(); });
+    zoomOutBtn.addEventListener('click', () => { zoomLevel=Math.max(0.2,zoomLevel-0.1); diagramContainer.style.transform=`scale(${zoomLevel})`; zoomLevelText.textContent=`${Math.round(zoomLevel*100)}%`; updateConnections(); });
+    
+    // Export Logic
+    exportFormatSelect.addEventListener('change', () => { qualityOptions.style.display = (['png','jpeg'].includes(exportFormatSelect.value)) ? 'block' : 'none'; });
+    exportBtn.addEventListener('click', () => { exportModal.classList.remove('hidden'); exportModal.classList.add('flex'); selectionRect = null; selectionFeedback.textContent = "Or export will fit to content."; });
+    selectAreaBtn.addEventListener('click', () => { exportModal.classList.add('hidden'); mainArea.style.cursor = 'crosshair'; selectionModeActive = true; });
+    mainArea.addEventListener('mousedown', e => { if (!selectionModeActive) return; selectionBoxStart={x:e.clientX,y:e.clientY}; Object.assign(selectionBox.style,{left:`${e.clientX}px`,top:`${e.clientY}px`,width:'0px',height:'0px',display:'block'}); mainArea.addEventListener('mousemove', onSelectionMouseMove); mainArea.addEventListener('mouseup', onSelectionMouseUp); });
+    function onSelectionMouseMove(e) { const x=Math.min(e.clientX,selectionBoxStart.x), y=Math.min(e.clientY,selectionBoxStart.y); Object.assign(selectionBox.style,{left:`${x}px`,top:`${y}px`,width:`${Math.abs(e.clientX-selectionBoxStart.x)}px`,height:`${Math.abs(e.clientY-selectionBoxStart.y)}px` }); }
+    function onSelectionMouseUp(e) { mainArea.removeEventListener('mousemove',onSelectionMouseMove); mainArea.removeEventListener('mouseup',onSelectionMouseUp); Object.assign(selectionBox.style,{display:'none'}); mainArea.style.cursor='default'; selectionModeActive=false; const cR=diagramContainer.getBoundingClientRect(); selectionRect={x:(Math.min(e.clientX,selectionBoxStart.x)-cR.left)/zoomLevel,y:(Math.min(e.clientY,selectionBoxStart.y)-cR.top)/zoomLevel,width:Math.abs(e.clientX-selectionBoxStart.x)/zoomLevel,height:Math.abs(e.clientY-selectionBoxStart.y)/zoomLevel}; selectionFeedback.textContent=`Selected: ${Math.round(selectionRect.width)}x${Math.round(selectionRect.height)}px`; exportModal.classList.remove('hidden'); }
+    function getContentBounds() { const devices = diagramBoard.querySelectorAll('.new-device'); if (devices.length === 0) return { x:0,y:0,width:800,height:600 }; let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity; const cR = diagramContainer.getBoundingClientRect(); devices.forEach(d => { const r=d.getBoundingClientRect(),x=(r.left-cR.left)/zoomLevel,y=(r.top-cR.top)/zoomLevel; minX=Math.min(minX,x); minY=Math.min(minY,y); maxX=Math.max(maxX,x+(r.width/zoomLevel)); maxY=Math.max(maxY,y+(r.height/zoomLevel)); }); const p=50; return {x:minX-p,y:minY-p,width:(maxX-minX)+(p*2),height:(maxY-minY)+(p*2)}; }
+    downloadBtn.addEventListener('click', async () => {
+        const format=exportFormatSelect.value, quality=document.getElementById('export-quality').value;
+        const bounds=selectionRect||getContentBounds();
+        let opts={width:bounds.width,height:bounds.height,style:{'transform':`translate(-${bounds.x}px,-${bounds.y}px)`,'transform-origin':'top left'}};
+        let scale=1; if(quality==='hd')scale=1280/bounds.width; if(quality==='fhd')scale=1920/bounds.width;
+        try {
+            if(['png','jpeg'].includes(format)){ if(quality!=='original'){opts.width=Math.round(bounds.width*scale);opts.height=Math.round(bounds.height*scale);opts.style.transform=`scale(${scale}) translate(-${bounds.x}px,-${bounds.y}px)`;}const dataUrl=format==='png'?await domtoimage.toPng(diagramBoard,opts):await domtoimage.toJpeg(diagramBoard,{...opts,quality:0.95});const link=document.createElement('a');link.download=`network-diagram.${format}`;link.href=dataUrl;link.click();}
+            else if(format==='svg'){const dataUrl='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(await domtoimage.toSvg(diagramBoard,opts));const link=document.createElement('a');link.download=`network-diagram.svg`;link.href=dataUrl;link.click();}
+            else if(format==='pdf'){const{jsPDF}=window.jspdf;const canvas=await html2canvas(diagramBoard,{width:bounds.width,height:bounds.height,x:bounds.x,y:bounds.y,scale:scale>1?scale:1});const imgData=canvas.toDataURL('image/jpeg',0.95);const pdf=new jsPDF({orientation:canvas.width>canvas.height?'l':'p',unit:'px',format:[canvas.width,canvas.height]});pdf.addImage(imgData,'JPEG',0,0,canvas.width,canvas.height);pdf.save(`network-diagram.pdf`);}
+        } catch(error){console.error('Export failed:',error);alert('An error occurred during export.');}
+        finally{closeExportModalBtn.click();}
+    });
+    window.addEventListener('beforeunload', (event) => { event.preventDefault(); event.returnValue = ''; });
+});
+// END OF SCRIPT
+    </script>
